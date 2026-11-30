@@ -7,7 +7,8 @@ const { spawn } = require("child_process");
 
 const IMAGES = [".png", ".jpg", ".jpeg", ".heic", ".tif", ".tiff", ".webp"];
 const SUPPORTED = [".pdf", ".docx", ".pptx", ".txt", ".md", ".markdown", ...IMAGES];
-const OCR_BIN = path.join(__dirname, "bin", "ocr");
+// In the packaged app the helper is unpacked next to app.asar, because a program inside the archive can't be run.
+const OCR_BIN = path.join(__dirname, "bin", "ocr").replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`);
 const isBlank = (t) => String(t || "").replace(/\s/g, "").length < 25; // a page number or header alone isn't real text
 
 // Read text from scanned pages or images with Apple's Vision framework, on this Mac (nothing is uploaded).

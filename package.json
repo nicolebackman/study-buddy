@@ -9,7 +9,7 @@
     "prestart": "bash tools/build-ocr.sh",
     "start": "electron .",
     "prepackage": "bash tools/build-ocr.sh",
-    "package": "electron-packager . \"Study Buddy\" --platform=darwin --arch=arm64 --out=dist --overwrite --app-bundle-id=local.studybuddy.app --ignore=^/dist --ignore=^/tools --ignore=^/docs --ignore=^/release --ignore=^/ocr",
+    "package": "electron-packager . \"Study Buddy\" --platform=darwin --arch=arm64 --out=dist --overwrite --app-bundle-id=local.studybuddy.app --ignore=^/dist --ignore=^/tools --ignore=^/docs --ignore=^/release --ignore=^/ocr --asar.unpack=\"**/bin/ocr\"",
     "release": "bash tools/release.sh"
   },
   "updateRepo": "nicolebackman/study-buddy",
