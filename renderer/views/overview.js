@@ -1,0 +1,125 @@
+// Course overview: the next best step, material upload, the topic map and the study modes.
+import { act, esc, $, $$, state, toast, runJob, needKeyCallout, plural, refreshSidebar } from "../app.js";
+
+const KINDS = { notes: "Notes", slides: "Slides", book: "Textbook", exam: "Past exam", other: "Other" };
+
+const MODES = [
+  { tab: "ask", emoji: "💬", title: "Ask your material", text: "Get answers with links to the exact page they came from.", why: "Elaboration: asking why and how builds connected knowledge." },
+  { tab: "cards", emoji: "🃏", title: "Flashcards & games", text: "Spaced-repetition cards, a matching game and a speed round.", why: "Retrieval practice + spacing: the two best-proven study techniques." },
+  { tab: "exam", emoji: "📝", title: "Practice exam", text: "A realistic exam, graded with feedback. Uses your past exams' style.", why: "Testing under exam-like conditions improves recall on the day." },
+  { tab: "interview", emoji: "🎙", title: "Mock interview", text: "Answer questions one at a time and get graded with tips.", why: "Explaining in your own words reveals gaps (the Feynman technique)." },
+  { tab: "podcast", emoji: "🎧", title: "Podcast series", text: "Themed episodes for NotebookLM, for walks and commutes.", why: "Listening offers a second, low-effort way into the material." },
+];
+
+export async function renderOverview(el, course) {
+  const [mats, next] = await Promise.all([act("materials", course.id), act("nextStep", course.id)]);
+  const st = await act("stats", course.id);
+  const cs = st.courses[0] || { topics: [] };
+  const ready = mats.filter((m) => m.status === "ready");
+  el.innerHTML = `<div class="stack">
+    ${nextStepHtml(course, next)}
+    <div class="grid two" style="align-items:start">
+      <section class="card" aria-labelledby="mat-h">
+        <div class="row spread"><h2 id="mat-h">Material</h2><span class="muted small">${plural(ready.length, "file")}</span></div>
+        <div class="dropzone" id="drop" style="margin-top:12px">
+          <div style="font-size:1.6rem" aria-hidden="true">⬆</div>
+          <b>Drop files here</b> or <button class="link" id="pick">choose files</button>
+          <div class="help">PDF, Word, PowerPoint, .txt or .md. Lecture notes, slides, book chapters and past exams all help.</div>
+        </div>
+        <div id="files" style="margin-top:10px">${mats.map(fileRow).join("")}</div>
+      </section>
+      <section class="card" aria-labelledby="top-h">
+        <div class="row spread"><h2 id="top-h">Topics</h2>${course.topics ? `<button class="btn small ghost" id="reanalyze">${course.topicsStale ? "Update with new material" : "Redo"}</button>` : ""}</div>
+        <div id="topics" style="margin-top:8px">${topicsHtml(course, cs, ready.length)}</div>
+      </section>
+    </div>
+    <section aria-labelledby="modes-h">
+      <h2 id="modes-h" style="margin:8px 0 12px">Ways to study</h2>
+      <div class="grid three">${MODES.map((m) => `<a class="mode-card" href="#/course/${course.id}/${m.tab}"><span class="emoji" aria-hidden="true">${m.emoji}</span><b>${m.title}</b><span class="small">${m.text}</span><span class="why">${m.why}</span></a>`).join("")}</div>
+    </section>
+  </div>`;
+
+  const drop = $("#drop", el);
+  ["dragenter", "dragover"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+  ["dragleave", "drop"].forEach((ev) => drop.addEventListener(ev, () => drop.classList.remove("over")));
+  drop.addEventListener("drop", async (e) => {
+    e.preventDefault();
+    const files = [...e.dataTransfer.files].map((f) => window.sb.pathFor(f)).filter(Boolean);
+    if (files.length) await upload(() => act("addFiles", { courseId: course.id, files }));
+  });
+  $("#pick", el).onclick = () => upload(() => act("pickFiles", course.id));
+
+  async function upload(fn) {
+    const added = await fn();
+    const bad = added.filter((m) => m.status === "error");
+    const good = added.length - bad.length;
+    if (good) toast(`${plural(good, "file")} added`);
+    bad.forEach((m) => toast(`${m.name}: ${m.error}`, { bad: true, ms: 9000 }));
+    if (added.length) renderOverview(el, await act("course", course.id));
+  }
+
+  $$("[data-kind]", el).forEach((s) => (s.onchange = () => { act("setMaterialKind", { id: s.dataset.kind, kind: s.value }); toast(s.value === "exam" ? "Marked as a past exam. Practice exams will copy its style." : "Updated"); }));
+  $$("[data-remove]", el).forEach((b) => (b.onclick = async () => {
+    const m = mats.find((x) => x.id === b.dataset.remove);
+    await act("removeMaterial", m.id);
+    toast(`Removed ${m.name}`); // the original file stays on your Mac; only Study Buddy's copy is removed
+    renderOverview(el, await act("course", course.id));
+  }));
+
+  const analyzeBtn = $("#analyze", el) || $("#reanalyze", el);
+  if (analyzeBtn) analyzeBtn.onclick = async () => {
+    const box = $("#topics", el);
+    const c = await runJob(box, { label: "Reading your material and mapping its topics…", hint: "Usually 20–60 seconds, longer for a lot of material.", action: "analyze", payload: { courseId: course.id } });
+    if (c) { toast(`Found ${plural(c.topics.length, "topic")}`); renderOverview(el, c); }
+  };
+  const go = $("#next-go", el);
+  if (go) go.onclick = () => {
+    if (next.kind === "upload") $("#pick", el).click();
+    else if (next.kind === "analyze") (analyzeBtn || {}).click && analyzeBtn.click();
+  };
+
+  live = { el, courseId: course.id };
+  if (!listening) {
+    listening = true;
+    // Keep file statuses live while they're being read.
+    window.sb.on("materials", async (cid) => {
+      if (!live || cid !== live.courseId || !document.body.contains(live.el)) return;
+      const f = $("#files", live.el); if (!f) return;
+      f.innerHTML = (await act("materials", cid)).map(fileRow).join("");
+    });
+  }
+  refreshSidebar();
+}
+let live = null, listening = false;
+
+function nextStepHtml(course, n) {
+  const href = { review: `#/course/${course.id}/cards/review`, cards: `#/course/${course.id}/cards/new/${n.topicId || ""}`, interview: `#/course/${course.id}/interview/new/${n.topicId || ""}`, exam: `#/course/${course.id}/exam/new` }[n.kind];
+  const label = { upload: "Add files", analyze: "Map topics", review: "Start review", cards: "Make flashcards", interview: "Start interview", exam: "Set up exam" }[n.kind];
+  const btn = href ? `<a class="btn" href="${href}">${label} →</a>` : `<button class="btn" id="next-go">${label} →</button>`;
+  return `<div class="next-step"><div><div class="eyebrow">Your next step</div><h2>${esc(n.title)}</h2><p>${esc(n.why)}</p></div>${btn}</div>`;
+}
+
+function fileRow(m) {
+  const status = m.status === "reading" ? `<span class="pill violet">Reading…</span>` : m.status === "error" ? `<span class="pill bad" title="${esc(m.error)}">Couldn't read</span>` : `<span class="small muted tnum">${m.pages} ${m.ext === ".pptx" ? "slides" : m.ext === ".pdf" ? "pages" : "sections"}</span>`;
+  return `<div class="file-row">
+    <div class="file-ico" aria-hidden="true">${esc(m.ext.replace(".", "").toUpperCase().slice(0, 4))}</div>
+    <div style="min-width:0"><div style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(m.name)}">${esc(m.name)}</div><div>${status}${m.status === "error" ? `<div class="small" style="color:var(--bad)">${esc(m.error)}</div>` : ""}</div></div>
+    ${m.status === "ready" ? `<select data-kind="${m.id}" aria-label="Type of material for ${esc(m.name)}">${Object.entries(KINDS).map(([k, v]) => `<option value="${k}" ${m.kind === k ? "selected" : ""}>${v}</option>`).join("")}</select>` : "<span></span>"}
+    <button class="icon-btn" data-remove="${m.id}" aria-label="Remove ${esc(m.name)}" title="Remove from course">✕</button>
+  </div>`;
+}
+
+function topicsHtml(course, cs, readyCount) {
+  if (!readyCount) return `<p class="muted">Once you've added material, Study Buddy groups it into topics so you can study, and track mastery, one theme at a time.</p>`;
+  if (!course.topics) return `${needKeyCallout()}<p class="muted" style="margin-top:10px">Let the AI read your material and split it into study topics. You need this for topic-focused practice and the progress dashboard.</p><button class="btn accent" id="analyze" ${state.hasKey ? "" : "disabled"}>Map my course into topics</button>`;
+  const m = Object.fromEntries((cs.topics || []).map((t) => [t.id, t]));
+  return (course.topicsStale ? `<div class="callout" style="margin-bottom:10px"><span class="ico">✨</span><div class="small">You've changed the material since the topics were made. Update them to include it.</div></div>` : "") +
+    (course.overview ? `<p class="small muted">${esc(course.overview)}</p>` : "") +
+    course.topics.map((t) => {
+      const mm = m[t.id] && m[t.id].mastery;
+      return `<div class="topic"><div class="row spread"><b>${esc(t.title)}</b>${mm == null ? `<span class="pill">Not practised</span>` : `<span class="pill ${mm >= 75 ? "good" : mm >= 45 ? "warn" : "bad"}" title="Mastery, based on your recent answers">${mm}%</span>`}</div>
+        <div class="small muted">${esc(t.summary)}</div>
+        ${mm != null ? `<div class="meter" style="margin-top:6px" role="meter" aria-valuenow="${mm}" aria-valuemin="0" aria-valuemax="100" aria-label="Mastery of ${esc(t.title)}"><i style="width:${mm}%"></i></div>` : ""}
+      </div>`;
+    }).join("");
+}

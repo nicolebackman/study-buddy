@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'">
+  <title>Study Buddy</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <div class="drag-strip" aria-hidden="true"></div>
+  <aside class="sidebar" aria-label="Navigation">
+    <div class="brand"><span class="mark" aria-hidden="true">✳</span><span class="display">Study Buddy</span></div>
+    <nav>
+      <a href="#/" class="nav-item" data-nav="home"><span class="ico" aria-hidden="true">◎</span>Today</a>
+      <div class="nav-label eyebrow">Courses</div>
+      <div id="course-nav"></div>
+      <button class="nav-item add" id="new-course"><span class="ico" aria-hidden="true">＋</span>New course</button>
+    </nav>
+    <div class="sidebar-foot">
+      <a href="#/settings" class="nav-item" data-nav="settings"><span class="ico" aria-hidden="true">⚙</span>Settings</a>
+      <div class="key-status" id="key-status"></div>
+    </div>
+  </aside>
+  <main id="main" tabindex="-1"></main>
+  <aside id="drawer" class="drawer" aria-label="Source" hidden></aside>
+  <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
+  <div id="modal-root"></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

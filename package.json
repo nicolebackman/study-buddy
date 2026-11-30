@@ -1,0 +1,24 @@
+{
+  "name": "study-buddy",
+  "productName": "Study Buddy",
+  "version": "0.1.0",
+  "description": "Turn your course material into flashcards, practice exams, mock interviews, podcast plans and a chat that cites its sources",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "package": "electron-packager . \"Study Buddy\" --platform=darwin --arch=arm64 --out=dist --overwrite --app-bundle-id=local.studybuddy.app --ignore=^/dist --ignore=^/tools --ignore=^/docs --ignore=^/release",
+    "release": "bash tools/release.sh"
+  },
+  "updateRepo": "nicolebackman/study-buddy",
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.14.0",
+    "jszip": "3.10.2",
+    "mammoth": "1.13.0",
+    "pdfjs-dist": "6.5.438"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "electron": "45.5.0"
+  }
+}
