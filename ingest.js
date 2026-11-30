@@ -3,7 +3,34 @@
 const fs = require("fs");
 const path = require("path");
 
-const SUPPORTED = [".pdf", ".docx", ".pptx", ".txt", ".md", ".markdown"];
+const { spawn } = require("child_process");
+
+const IMAGES = [".png", ".jpg", ".jpeg", ".heic", ".tif", ".tiff", ".webp"];
+const SUPPORTED = [".pdf", ".docx", ".pptx", ".txt", ".md", ".markdown", ...IMAGES];
+const OCR_BIN = path.join(__dirname, "bin", "ocr");
+const isBlank = (t) => String(t || "").replace(/\s/g, "").length < 25; // a page number or header alone isn't real text
+
+// Read text from scanned pages or images with Apple's Vision framework, on this Mac (nothing is uploaded).
+// onPage(done, total) reports progress, since scans take about a second per page.
+function ocr(file, pages, onPage) {
+  return new Promise((resolve, reject) => {
+    if (!fs.existsSync(OCR_BIN)) return reject(new Error("Text recognition isn't available in this build."));
+    const args = [file]; if (pages) args.push(pages.join(","));
+    const child = spawn(OCR_BIN, args);
+    const out = new Map(); let buf = "", err = "";
+    const total = pages ? pages.length : 0;
+    child.stdout.on("data", (d) => {
+      buf += d; let i;
+      while ((i = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, i); buf = buf.slice(i + 1);
+        try { const o = JSON.parse(line); out.set(o.page, o.text || ""); if (onPage) onPage(out.size, total); } catch {}
+      }
+    });
+    child.stderr.on("data", (d) => (err += d));
+    child.on("error", reject);
+    child.on("close", (code) => (code === 0 ? resolve(out) : reject(new Error(err.trim() || "Couldn't read the scanned pages."))));
+  });
+}
 const CHUNK = 1400; // characters per chunk: about a paragraph or two, small enough to cite precisely
 
 let pdfjs = null;
@@ -13,7 +40,7 @@ async function loadPdfjs() {
 }
 
 // Each extractor returns [{ loc: 3, label: "Page 3", text }]
-async function readPdf(file) {
+async function readPdf(file, onProgress) {
   const lib = await loadPdfjs();
   const doc = await lib.getDocument({ data: new Uint8Array(fs.readFileSync(file)), isEvalSupported: false, verbosity: 0 }).promise;
   const pages = [];
@@ -26,6 +53,12 @@ async function readPdf(file) {
     page.cleanup();
   }
   if (doc.destroy) await doc.destroy(); else if (doc.loadingTask) await doc.loadingTask.destroy();
+  // Scanned pages have no text layer: recognize just those, so mixed PDFs stay fast.
+  const scanned = pages.filter((p) => isBlank(p.text)).map((p) => p.loc);
+  if (scanned.length) {
+    const read = await ocr(file, scanned, (done, total) => onProgress && onProgress(`Reading scanned pages… ${done} of ${total}`));
+    for (const p of pages) if (read.has(p.loc) && !isBlank(read.get(p.loc))) { p.text = read.get(p.loc); p.scanned = true; }
+  }
   return pages;
 }
 
@@ -72,9 +105,16 @@ function sectionsFromText(text) {
   return sections.map((s, i) => ({ loc: i + 1, label: s.title ? `Section ${i + 1}: ${s.title.slice(0, 60)}` : `Section ${i + 1}`, text: s.lines.join("\n") }));
 }
 
-async function extract(file) {
+async function readImage(file, onProgress) {
+  if (onProgress) onProgress("Reading text in the image…");
+  const read = await ocr(file, null);
+  return [{ loc: 1, label: "Image", text: read.get(1) || "", scanned: true }];
+}
+
+async function extract(file, onProgress) {
   const ext = path.extname(file).toLowerCase();
-  if (ext === ".pdf") return readPdf(file);
+  if (ext === ".pdf") return readPdf(file, onProgress);
+  if (IMAGES.includes(ext)) return readImage(file, onProgress);
   if (ext === ".docx") return readDocx(file);
   if (ext === ".pptx") return readPptx(file);
   if ([".txt", ".md", ".markdown"].includes(ext)) return sectionsFromText(fs.readFileSync(file, "utf8"));
@@ -102,4 +142,4 @@ function chunk(parts) {
   return chunks;
 }
 
-module.exports = { extract, chunk, SUPPORTED };
+module.exports = { extract, chunk, SUPPORTED, IMAGES };

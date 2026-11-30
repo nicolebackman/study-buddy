@@ -6,8 +6,10 @@
   "main": "main.js",
   "private": true,
   "scripts": {
+    "prestart": "bash tools/build-ocr.sh",
     "start": "electron .",
-    "package": "electron-packager . \"Study Buddy\" --platform=darwin --arch=arm64 --out=dist --overwrite --app-bundle-id=local.studybuddy.app --ignore=^/dist --ignore=^/tools --ignore=^/docs --ignore=^/release",
+    "prepackage": "bash tools/build-ocr.sh",
+    "package": "electron-packager . \"Study Buddy\" --platform=darwin --arch=arm64 --out=dist --overwrite --app-bundle-id=local.studybuddy.app --ignore=^/dist --ignore=^/tools --ignore=^/docs --ignore=^/release --ignore=^/ocr",
     "release": "bash tools/release.sh"
   },
   "updateRepo": "nicolebackman/study-buddy",

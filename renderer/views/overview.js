@@ -24,9 +24,11 @@ export async function renderOverview(el, course) {
         <div class="dropzone" id="drop" style="margin-top:12px">
           <div style="font-size:1.6rem" aria-hidden="true">⬆</div>
           <b>Drop files here</b> or <button class="link" id="pick">choose files</button>
-          <div class="help">PDF, Word, PowerPoint, .txt or .md. Lecture notes, slides, book chapters and past exams all help.</div>
+          <div class="help">PDF, Word, PowerPoint, text, or photos and scans (PNG, JPG, HEIC). Lecture notes, slides, book chapters and past exams all help.</div>
         </div>
+        ${mats.filter((m) => m.status === "error").length > 1 ? `<div class="callout bad" style="margin-top:12px"><span class="ico">⚠</span><div style="flex:1" class="small"><b>${mats.filter((m) => m.status === "error").length} files couldn't be read.</b> Try again, or remove the ones you don't need.</div><button class="btn small primary" id="retry-all">Try all again</button></div>` : ""}
         <div id="files" style="margin-top:10px">${mats.map(fileRow).join("")}</div>
+        <p class="help" style="margin-top:10px">🔒 Files stay on this Mac; scans are read on your Mac too. When you use a study tool, the relevant passages are sent to your AI (${esc(state.provider || "the one you add in Settings")}). Avoid uploading other people's personal details.</p>
       </section>
       <section class="card" aria-labelledby="top-h">
         <div class="row spread"><h2 id="top-h">Topics</h2>${course.topics ? `<button class="btn small ghost" id="reanalyze">${course.topicsStale ? "Update with new material" : "Redo"}</button>` : ""}</div>
@@ -59,6 +61,16 @@ export async function renderOverview(el, course) {
   }
 
   $$("[data-kind]", el).forEach((s) => (s.onchange = () => { act("setMaterialKind", { id: s.dataset.kind, kind: s.value }); toast(s.value === "exam" ? "Marked as a past exam. Practice exams will copy its style." : "Updated"); }));
+  const retry = async (ids) => {
+    let ok = 0; const failed = [];
+    for (const id of ids) { const m = await act("retryMaterial", id); if (m && m.status === "ready") ok++; else failed.push(m ? `${m.name}: ${m.error}` : "A file can't be read. Remove it and add it again."); }
+    if (ok) toast(`${plural(ok, "file")} added`);
+    failed.slice(0, 3).forEach((f) => toast(f, { bad: true, ms: 9000 }));
+    renderOverview(el, await act("course", course.id));
+  };
+  $$("[data-retry]", el).forEach((b) => (b.onclick = () => { b.disabled = true; b.textContent = "Trying…"; retry([b.dataset.retry]); }));
+  const retryAll = $("#retry-all", el);
+  if (retryAll) retryAll.onclick = () => { retryAll.disabled = true; retryAll.textContent = "Trying…"; retry(mats.filter((m) => m.status === "error").map((m) => m.id)); };
   $$("[data-remove]", el).forEach((b) => (b.onclick = async () => {
     const m = mats.find((x) => x.id === b.dataset.remove);
     await act("removeMaterial", m.id);
@@ -100,10 +112,11 @@ function nextStepHtml(course, n) {
 }
 
 function fileRow(m) {
-  const status = m.status === "reading" ? `<span class="pill violet">Reading…</span>` : m.status === "error" ? `<span class="pill bad" title="${esc(m.error)}">Couldn't read</span>` : `<span class="small muted tnum">${m.pages} ${m.ext === ".pptx" ? "slides" : m.ext === ".pdf" ? "pages" : "sections"}</span>`;
+  const unit = [".png", ".jpg", ".jpeg", ".heic", ".tif", ".tiff", ".webp"].includes(m.ext) ? "image" : m.ext === ".pptx" ? "slides" : m.ext === ".pdf" ? "pages" : "sections";
+  const status = m.status === "reading" ? `<span class="pill violet">${esc(m.progress || "Reading…")}</span>` : m.status === "error" ? `<span class="pill bad" title="${esc(m.error)}">Couldn't read</span>` : `<span class="small muted tnum">${unit === "image" ? "Image, text recognized" : `${m.pages} ${unit}`}${m.scannedPages && unit !== "image" ? ` · ${m.scannedPages} scanned` : ""}</span>`;
   return `<div class="file-row">
     <div class="file-ico" aria-hidden="true">${esc(m.ext.replace(".", "").toUpperCase().slice(0, 4))}</div>
-    <div style="min-width:0"><div style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(m.name)}">${esc(m.name)}</div><div>${status}${m.status === "error" ? `<div class="small" style="color:var(--bad)">${esc(m.error)}</div>` : ""}</div></div>
+    <div style="min-width:0"><div style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(m.name)}">${esc(m.name)}</div><div>${status}${m.status === "error" ? `<div class="small" style="color:var(--bad)">${esc(m.error)}</div><button class="link small" data-retry="${m.id}">Try again</button>` : ""}</div></div>
     ${m.status === "ready" ? `<select data-kind="${m.id}" aria-label="Type of material for ${esc(m.name)}">${Object.entries(KINDS).map(([k, v]) => `<option value="${k}" ${m.kind === k ? "selected" : ""}>${v}</option>`).join("")}</select>` : "<span></span>"}
     <button class="icon-btn" data-remove="${m.id}" aria-label="Remove ${esc(m.name)}" title="Remove from course">✕</button>
   </div>`;

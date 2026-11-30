@@ -232,30 +232,47 @@ async function addFiles(courseId, files) {
     const ext = path.extname(file).toLowerCase();
     const name = path.basename(file);
     const m = { id: id(), courseId, name, ext, kind: guessKind(name, ext), status: "reading", addedAt: Date.now(), pages: 0, chunks: 0, chars: 0, error: "" };
-    if (!ingest.SUPPORTED.includes(ext)) { m.status = "error"; m.error = "This file type isn't supported. Use PDF, Word (.docx), PowerPoint (.pptx), .txt or .md."; data.materials.push(m); added.push(m); continue; }
+    if (!ingest.SUPPORTED.includes(ext)) { m.status = "error"; m.error = "This file type isn't supported. Use PDF, Word (.docx), PowerPoint (.pptx), .txt, .md or an image (PNG, JPG, HEIC)."; data.materials.push(m); added.push(m); continue; }
     data.materials.push(m); added.push(m);
-    send("materials", courseId);
     try {
       fs.mkdirSync(FILES_DIR(), { recursive: true });
-      const stored = path.join(FILES_DIR(), m.id + ext);
-      fs.copyFileSync(file, stored);
-      const parts = await ingest.extract(stored);
-      const chunks = ingest.chunk(parts);
-      m.pages = parts.length;
-      if (!chunks.length) throw new Error(ext === ".pdf" ? "No text found. This looks like a scanned PDF; export it with text (OCR) and add it again." : "No text found in this file.");
-      const c = course(courseId);
-      c.nextChunk = c.nextChunk || 1;
-      const existing = getChunks(courseId).list;
-      const fresh = chunks.map((k) => ({ n: c.nextChunk++, mid: m.id, file: name, kind: m.kind, loc: k.loc, label: k.label, text: k.text }));
-      setChunks(courseId, existing.concat(fresh));
-      m.chunks = fresh.length; m.chars = fresh.reduce((a, k) => a + k.text.length, 0); m.status = "ready";
-      if (c.topics) c.topicsStale = true; // new material: offer to refresh the topic map
-    } catch (e) {
-      m.status = "error"; m.error = e.message === "unsupported" ? "Unsupported file." : e.message;
-    }
-    save(); send("materials", courseId);
+      fs.copyFileSync(file, path.join(FILES_DIR(), m.id + ext));
+    } catch (e) { m.status = "error"; m.error = "Couldn't copy the file: " + e.message; save(); continue; }
+    await readMaterial(m);
   }
   return added;
+}
+
+// Pull the text out of Study Buddy's stored copy of a file and add its passages to the course.
+// Also used by "Try again" on a file that failed before.
+async function readMaterial(m) {
+  const courseId = m.courseId;
+  m.status = "reading"; m.error = "";
+  send("materials", courseId);
+  try {
+    let lastSent = 0;
+    const parts = await ingest.extract(path.join(FILES_DIR(), m.id + m.ext), (msg) => {
+      m.progress = msg;
+      if (Date.now() - lastSent > 400) { lastSent = Date.now(); send("materials", courseId); }
+    });
+    m.progress = "";
+    m.scannedPages = parts.filter((p) => p.scanned).length;
+    const chunks = ingest.chunk(parts);
+    m.pages = parts.length;
+    if (!chunks.length) throw new Error(ingest.IMAGES.includes(m.ext) || m.ext === ".pdf" ? "No readable text found, even after scanning it. Try a sharper scan or photo." : "No text found in this file.");
+    const c = course(courseId);
+    c.nextChunk = c.nextChunk || 1;
+    const existing = getChunks(courseId).list.filter((k) => k.mid !== m.id);
+    const fresh = chunks.map((k) => ({ n: c.nextChunk++, mid: m.id, file: m.name, kind: m.kind, loc: k.loc, label: k.label, text: k.text }));
+    setChunks(courseId, existing.concat(fresh));
+    m.chunks = fresh.length; m.chars = fresh.reduce((a, k) => a + k.text.length, 0); m.status = "ready";
+    if (c.topics) c.topicsStale = true; // new material: offer to refresh the topic map
+  } catch (e) {
+    m.progress = "";
+    m.status = "error"; m.error = e.message === "unsupported" ? "Unsupported file." : e.message;
+  }
+  save(); send("materials", courseId);
+  return m;
 }
 
 function removeMaterial(mid) {
@@ -353,7 +370,7 @@ const ACTIONS = {
   // material
   materials: (cid) => data.materials.filter((m) => m.courseId === cid),
   pickFiles: async (cid) => {
-    const r = await dialog.showOpenDialog(win, { properties: ["openFile", "multiSelections"], filters: [{ name: "Study material", extensions: ["pdf", "docx", "pptx", "txt", "md", "markdown"] }] });
+    const r = await dialog.showOpenDialog(win, { properties: ["openFile", "multiSelections"], filters: [{ name: "Study material", extensions: ["pdf", "docx", "pptx", "txt", "md", "markdown", "png", "jpg", "jpeg", "heic", "tif", "tiff", "webp"] }] });
     if (r.canceled) return [];
     return addFiles(cid, r.filePaths);
   },
@@ -365,6 +382,11 @@ const ACTIONS = {
     save();
   },
   removeMaterial: (mid) => removeMaterial(mid),
+  retryMaterial: async (mid) => {
+    const m = data.materials.find((x) => x.id === mid);
+    if (!m || !ingest.SUPPORTED.includes(m.ext) || !fs.existsSync(path.join(FILES_DIR(), m.id + m.ext))) return null;
+    return readMaterial(m);
+  },
   passage: ({ courseId, n }) => {
     const c = getChunks(courseId).list.find((x) => x.n === n); if (!c) return null;
     const m = data.materials.find((x) => x.id === c.mid);

@@ -51,11 +51,13 @@ Needs a Mac with an Apple chip.
 
 Courses, material and progress stay on your Mac in `~/Library/Application Support/Study Buddy/`. The API key is encrypted with your Mac's Keychain. When you use a study tool, the relevant passages are sent only to the AI you chose.
 
-Supported files: PDF (with text, not scanned images), Word `.docx`, PowerPoint `.pptx` (including speaker notes), `.txt`, `.md`.
+Supported files: PDF, Word `.docx`, PowerPoint `.pptx` (including speaker notes), `.txt`, `.md`, and images (PNG, JPG, HEIC, TIFF, WebP). Scanned PDF pages and images are read with macOS's built-in text recognition (Apple Vision), entirely on your Mac. Only the pages without a text layer are scanned, so ordinary PDFs stay fast.
+
+Scans and screenshots often contain personal details (your name, student ID, grades) or other people's. Anything in a file can be included in what's sent to your AI when you study, so crop or leave out what you don't want shared.
 
 ## Develop
 
-Electron app in plain JavaScript, no framework.
+Electron app in plain JavaScript, no framework, plus a small Swift helper (`ocr/main.swift`) for text recognition. It's compiled automatically by `npm start` and `npm run package`, which needs the Xcode command line tools (`xcode-select --install`).
 
 ```bash
 npm install
@@ -74,6 +76,7 @@ SB_MOCK_AI=1 SB_USERDATA=/tmp/sb-test npm start
 | `ai.js` | Claude / ChatGPT / Gemini calls, picked from the key |
 | `features.js` | The prompts for every study mode |
 | `ingest.js` | Text extraction and chunking with page/slide locations |
+| `ocr/` | Swift helper: reads scanned pages and images with Apple Vision |
 | `retrieval.js` | BM25 search used by the chat |
 | `renderer/` | The interface; `views/` has one file per screen |
 | `tools/` | Release script and the development fake AI |
