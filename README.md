@@ -11,7 +11,7 @@
 
 ## What it does
 
-Create a course, drop in your notes, slides, book chapters and past exams, then pick how you want to study. Nothing is generated until you ask for it.
+Create a course, drop in your notes, slides, book chapters and past exams (single files or whole folders), then pick how you want to study. Nothing is generated until you ask for it.
 
 - **Ask your material.** An open chat that answers from your files and cites them like `S12`. Click a citation to see the exact passage, or open the PDF at that page.
 - **Flashcards with spaced repetition.** The AI writes one-idea-per-card questions; reviews are scheduled just before you'd forget. Optional "type my answer first" mode, keyboard shortcuts, edit/delete with undo.

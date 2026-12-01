@@ -16,15 +16,16 @@ export async function renderOverview(el, course) {
   const st = await act("stats", course.id);
   const cs = st.courses[0] || { topics: [] };
   const ready = mats.filter((m) => m.status === "ready");
+  const busy = mats.some((m) => m.status === "queued" || m.status === "reading");
   el.innerHTML = `<div class="stack">
-    ${nextStepHtml(course, next)}
+    ${busy && (next.kind === "upload" || next.kind === "analyze") ? `<div class="next-step"><div><div class="eyebrow">Your next step</div><h2>Reading your files…</h2><p>This page updates as each file is read. You can keep working in the meantime.</p></div></div>` : nextStepHtml(course, next)}
     <div class="grid two" style="align-items:start">
       <section class="card" aria-labelledby="mat-h">
-        <div class="row spread"><h2 id="mat-h">Material</h2><span class="muted small">${plural(ready.length, "file")}</span></div>
+        <div class="row spread"><h2 id="mat-h">Material</h2><span class="muted small" id="mat-count" role="status">${countText(mats)}</span></div>
         <div class="dropzone" id="drop" style="margin-top:12px">
           <div style="font-size:1.6rem" aria-hidden="true">⬆</div>
-          <b>Drop files here</b> or <button class="link" id="pick">choose files</button>
-          <div class="help">PDF, Word, PowerPoint, text, or photos and scans (PNG, JPG, HEIC). Lecture notes, slides, book chapters and past exams all help.</div>
+          <b>Drop files or a whole folder here</b> or <button class="link" id="pick">choose files or folders</button>
+          <div class="help">PDF, Word, PowerPoint, text, or photos and scans (PNG, JPG, HEIC). Folders are searched, subfolders too. Lecture notes, slides, book chapters and past exams all help.</div>
         </div>
         ${mats.filter((m) => m.status === "error").length > 1 ? `<div class="callout bad" style="margin-top:12px"><span class="ico">⚠</span><div style="flex:1" class="small"><b>${mats.filter((m) => m.status === "error").length} files couldn't be read.</b> Try again, or remove the ones you don't need.</div><button class="btn small primary" id="retry-all">Try all again</button></div>` : ""}
         <div id="files" style="margin-top:10px">${mats.map(fileRow).join("")}</div>
@@ -52,11 +53,18 @@ export async function renderOverview(el, course) {
   $("#pick", el).onclick = () => upload(() => act("pickFiles", course.id));
 
   async function upload(fn) {
-    const added = await fn();
+    const r = await fn();
+    if (!r) return; // picker cancelled
+    const { added, duplicates, unsupported, tooMany, limit } = r;
     const bad = added.filter((m) => m.status === "error");
     const good = added.length - bad.length;
-    if (good) toast(`${plural(good, "file")} added`);
-    bad.forEach((m) => toast(`${m.name}: ${m.error}`, { bad: true, ms: 9000 }));
+    const notes = [];
+    if (duplicates) notes.push(`${plural(duplicates, "file")} already in this course`);
+    if (unsupported) notes.push(`${plural(unsupported, "other file")} Study Buddy can't read`);
+    if (good) toast(`Adding ${plural(good, "file")}. They're read one by one; you can keep working.${notes.length ? ` Skipped ${notes.join(" and ")}.` : ""}`, { ms: 7000 });
+    else if (!bad.length) toast(notes.length ? `Nothing new to add. Skipped ${notes.join(" and ")}.` : "No files Study Buddy can read were found there.", { bad: !notes.length, ms: 7000 });
+    if (tooMany) toast(`Only the first ${limit} files were added. Add the rest folder by folder.`, { bad: true, ms: 9000 });
+    bad.slice(0, 3).forEach((m) => toast(`${m.name}: ${m.error}`, { bad: true, ms: 9000 }));
     if (added.length) renderOverview(el, await act("course", course.id));
   }
 
@@ -97,12 +105,23 @@ export async function renderOverview(el, course) {
     window.sb.on("materials", async (cid) => {
       if (!live || cid !== live.courseId || !document.body.contains(live.el)) return;
       const f = $("#files", live.el); if (!f) return;
-      f.innerHTML = (await act("materials", cid)).map(fileRow).join("");
+      const mats = await act("materials", cid);
+      const busy = mats.some((m) => m.status === "queued" || m.status === "reading");
+      // While files are being read, just refresh their rows; once all are done, redraw the page so counts,
+      // buttons and the "update topics" hint catch up (unless the user is typing or choosing something there).
+      if (busy || live.el.contains(document.activeElement) && document.activeElement.matches("select, input, textarea")) { f.innerHTML = mats.map(fileRow).join(""); const c = $("#mat-count", live.el); if (c) c.textContent = countText(mats); }
+      else renderOverview(live.el, await act("course", cid));
     });
   }
   refreshSidebar();
 }
 let live = null, listening = false;
+
+function countText(mats) {
+  const ready = mats.filter((m) => m.status === "ready").length;
+  const waiting = mats.filter((m) => m.status === "queued" || m.status === "reading").length;
+  return waiting ? `${ready} of ${ready + waiting} read…` : plural(ready, "file");
+}
 
 function nextStepHtml(course, n) {
   const href = { review: `#/course/${course.id}/cards/review`, cards: `#/course/${course.id}/cards/new/${n.topicId || ""}`, interview: `#/course/${course.id}/interview/new/${n.topicId || ""}`, exam: `#/course/${course.id}/exam/new` }[n.kind];
@@ -113,10 +132,10 @@ function nextStepHtml(course, n) {
 
 function fileRow(m) {
   const unit = [".png", ".jpg", ".jpeg", ".heic", ".tif", ".tiff", ".webp"].includes(m.ext) ? "image" : m.ext === ".pptx" ? "slides" : m.ext === ".pdf" ? "pages" : "sections";
-  const status = m.status === "reading" ? `<span class="pill violet">${esc(m.progress || "Reading…")}</span>` : m.status === "error" ? `<span class="pill bad" title="${esc(m.error)}">Couldn't read</span>` : `<span class="small muted tnum">${unit === "image" ? "Image, text recognized" : `${m.pages} ${unit}`}${m.scannedPages && unit !== "image" ? ` · ${m.scannedPages} scanned` : ""}</span>`;
+  const status = m.status === "queued" ? `<span class="pill">Waiting…</span>` : m.status === "reading" ? `<span class="pill violet">${esc(m.progress || "Reading…")}</span>` : m.status === "error" ? `<span class="pill bad" title="${esc(m.error)}">Couldn't read</span>` : `<span class="small muted tnum">${unit === "image" ? "Image, text recognized" : `${m.pages} ${unit}`}${m.scannedPages && unit !== "image" ? ` · ${m.scannedPages} scanned` : ""}</span>`;
   return `<div class="file-row">
     <div class="file-ico" aria-hidden="true">${esc(m.ext.replace(".", "").toUpperCase().slice(0, 4))}</div>
-    <div style="min-width:0"><div style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(m.name)}">${esc(m.name)}</div><div>${status}${m.status === "error" ? `<div class="small" style="color:var(--bad)">${esc(m.error)}</div><button class="link small" data-retry="${m.id}">Try again</button>` : ""}</div></div>
+    <div style="min-width:0"><div style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(m.folder ? m.folder + " / " + m.name : m.name)}">${esc(m.name)}</div>${m.folder ? `<div class="small muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">📁 ${esc(m.folder)}</div>` : ""}<div>${status}${m.status === "error" ? `<div class="small" style="color:var(--bad)">${esc(m.error)}</div><button class="link small" data-retry="${m.id}">Try again</button>` : ""}</div></div>
     ${m.status === "ready" ? `<select data-kind="${m.id}" aria-label="Type of material for ${esc(m.name)}">${Object.entries(KINDS).map(([k, v]) => `<option value="${k}" ${m.kind === k ? "selected" : ""}>${v}</option>`).join("")}</select>` : "<span></span>"}
     <button class="icon-btn" data-remove="${m.id}" aria-label="Remove ${esc(m.name)}" title="Remove from course">✕</button>
   </div>`;

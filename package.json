@@ -1,7 +1,7 @@
 {
   "name": "study-buddy",
   "productName": "Study Buddy",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Turn your course material into flashcards, practice exams, mock interviews, podcast plans and a chat that cites its sources",
   "main": "main.js",
   "private": true,

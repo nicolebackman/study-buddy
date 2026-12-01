@@ -225,22 +225,60 @@ function guessKind(name, ext) {
   return "notes";
 }
 
-async function addFiles(courseId, files) {
+// Turn dropped or picked paths into a flat list of files: folders are searched (subfolders too)
+// for the file types Study Buddy can read. Hidden files, app bundles and package folders are skipped.
+const MAX_FOLDER_FILES = 300;
+function expandPaths(paths) {
+  const files = []; let unsupported = 0, tooMany = false;
+  const walk = (p, inFolder) => {
+    if (files.length >= MAX_FOLDER_FILES) { tooMany = true; return; }
+    let st; try { st = fs.statSync(p); } catch { return; }
+    const base = path.basename(p);
+    if (st.isDirectory()) {
+      if (inFolder && (base.startsWith(".") || /^(node_modules|__MACOSX)$/.test(base) || /\.(app|bundle|photoslibrary)$/i.test(base))) return;
+      let names = []; try { names = fs.readdirSync(p).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })); } catch { return; }
+      for (const n of names) walk(path.join(p, n), true);
+    } else if (st.isFile()) {
+      if (inFolder && base.startsWith(".")) return;
+      // A file picked on its own is always tried (and gets a clear error if unsupported); inside a folder, others are just skipped.
+      if (inFolder && !ingest.SUPPORTED.includes(path.extname(p).toLowerCase())) { unsupported++; return; }
+      files.push({ file: p, size: st.size, folder: inFolder ? path.basename(path.dirname(p)) : "" });
+    }
+  };
+  for (const p of paths) walk(p, false);
+  return { files, unsupported, tooMany };
+}
+
+// Add files (and folders) to a course. Every file shows up right away as "Waiting…", then they're read
+// one at a time in the background so a big folder doesn't freeze the screen.
+function addFiles(courseId, paths) {
   course(courseId);
-  const added = [];
-  for (const file of files) {
+  const { files, unsupported, tooMany } = expandPaths(paths);
+  const have = new Set(data.materials.filter((x) => x.courseId === courseId).map((x) => x.name + "|" + (x.size || "")));
+  const added = []; let duplicates = 0;
+  for (const { file, size, folder } of files) {
     const ext = path.extname(file).toLowerCase();
     const name = path.basename(file);
-    const m = { id: id(), courseId, name, ext, kind: guessKind(name, ext), status: "reading", addedAt: Date.now(), pages: 0, chunks: 0, chars: 0, error: "" };
-    if (!ingest.SUPPORTED.includes(ext)) { m.status = "error"; m.error = "This file type isn't supported. Use PDF, Word (.docx), PowerPoint (.pptx), .txt, .md or an image (PNG, JPG, HEIC)."; data.materials.push(m); added.push(m); continue; }
+    if (have.has(name + "|" + size)) { duplicates++; continue; } // already in this course: adding a folder again only adds what's new
+    have.add(name + "|" + size);
+    const m = { id: id(), courseId, name, ext, size, folder, kind: guessKind(name, ext), status: "queued", addedAt: Date.now(), pages: 0, chunks: 0, chars: 0, error: "" };
     data.materials.push(m); added.push(m);
+    if (!ingest.SUPPORTED.includes(ext)) { m.status = "error"; m.error = "This file type isn't supported. Use PDF, Word (.docx), PowerPoint (.pptx), .txt, .md or an image (PNG, JPG, HEIC)."; continue; }
     try {
       fs.mkdirSync(FILES_DIR(), { recursive: true });
       fs.copyFileSync(file, path.join(FILES_DIR(), m.id + ext));
-    } catch (e) { m.status = "error"; m.error = "Couldn't copy the file: " + e.message; save(); continue; }
-    await readMaterial(m);
+    } catch (e) { m.status = "error"; m.error = "Couldn't copy the file: " + e.message; continue; }
+    queueRead(m);
   }
-  return added;
+  save(); send("materials", courseId);
+  return { added, duplicates, unsupported, tooMany, limit: MAX_FOLDER_FILES };
+}
+
+// One file is read at a time; the rest wait their turn.
+let readChain = Promise.resolve();
+function queueRead(m) {
+  readChain = readChain.then(() => data.materials.includes(m) ? readMaterial(m) : null).catch(() => {});
+  return readChain;
 }
 
 // Pull the text out of Study Buddy's stored copy of a file and add its passages to the course.
@@ -260,6 +298,7 @@ async function readMaterial(m) {
     const chunks = ingest.chunk(parts);
     m.pages = parts.length;
     if (!chunks.length) throw new Error(ingest.IMAGES.includes(m.ext) || m.ext === ".pdf" ? "No readable text found, even after scanning it. Try a sharper scan or photo." : "No text found in this file.");
+    if (!data.materials.includes(m)) return m; // removed while it was being read
     const c = course(courseId);
     c.nextChunk = c.nextChunk || 1;
     const existing = getChunks(courseId).list.filter((k) => k.mid !== m.id);
@@ -373,8 +412,8 @@ const ACTIONS = {
   // material
   materials: (cid) => data.materials.filter((m) => m.courseId === cid),
   pickFiles: async (cid) => {
-    const r = await dialog.showOpenDialog(win, { properties: ["openFile", "multiSelections"], filters: [{ name: "Study material", extensions: ["pdf", "docx", "pptx", "txt", "md", "markdown", "png", "jpg", "jpeg", "heic", "tif", "tiff", "webp"] }] });
-    if (r.canceled) return [];
+    const r = await dialog.showOpenDialog(win, { buttonLabel: "Add", message: "Choose files or whole folders. Folders are searched for files Study Buddy can read.", properties: ["openFile", "openDirectory", "multiSelections"], filters: [{ name: "Study material", extensions: ["pdf", "docx", "pptx", "txt", "md", "markdown", "png", "jpg", "jpeg", "heic", "tif", "tiff", "webp"] }] });
+    if (r.canceled) return null;
     return addFiles(cid, r.filePaths);
   },
   addFiles: ({ courseId, files }) => addFiles(courseId, files),
@@ -388,7 +427,9 @@ const ACTIONS = {
   retryMaterial: async (mid) => {
     const m = data.materials.find((x) => x.id === mid);
     if (!m || !ingest.SUPPORTED.includes(m.ext) || !fs.existsSync(path.join(FILES_DIR(), m.id + m.ext))) return null;
-    return readMaterial(m);
+    m.status = "queued"; m.error = ""; send("materials", m.courseId);
+    await queueRead(m);
+    return m;
   },
   passage: ({ courseId, n }) => {
     const c = getChunks(courseId).list.find((x) => x.n === n); if (!c) return null;
@@ -560,6 +601,11 @@ ipcMain.handle("act", async (_e, name, payload) => {
 app.setName("Study Buddy");
 app.whenReady().then(() => {
   load();
+  // Files that were still waiting or being read when the app last quit pick up where they left off.
+  data.materials.filter((m) => m.status === "queued" || m.status === "reading").forEach((m) => {
+    if (fs.existsSync(path.join(FILES_DIR(), m.id + m.ext))) { m.status = "queued"; queueRead(m); }
+    else { m.status = "error"; m.error = "This file was interrupted while being added. Remove it and add it again."; }
+  });
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { role: "appMenu" }, { role: "fileMenu" }, { role: "editMenu" },
     { label: "View", submenu: [{ role: "reload", visible: DEV }, { role: "toggleDevTools", visible: DEV }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { type: "separator" }, { role: "togglefullscreen" }] },
