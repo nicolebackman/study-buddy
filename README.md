@@ -79,6 +79,7 @@ SB_MOCK_AI=1 SB_USERDATA=/tmp/sb-test npm start
 | `ocr/` | Swift helper: reads scanned pages and images with Apple Vision |
 | `retrieval.js` | BM25 search used by the chat |
 | `renderer/` | The interface; `views/` has one file per screen |
-| `tools/` | Release script and the development fake AI |
+| `tools/` | Release script, the development fake AI, and the app icon (`icon.html`; rebuild with `npm run icon`) |
+| `build/` | The generated app icon |
 
 Release: bump `version` in `package.json`, then `npm run release`.

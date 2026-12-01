@@ -1,0 +1,37 @@
+<!doctype html><meta charset="utf-8">
+<!-- Study Buddy app icon. Same family as Focus Buddy's: cream squircle, pink-violet aura, three sparkles,
+     and a buddy with the shared face rig (dot eyes, pink cheeks, small smile, two feet). Here the buddy is a book.
+     Render: npm run icon -->
+<style>html,body{margin:0;background:transparent;width:1024px;height:1024px;overflow:hidden}
+.sq{position:absolute;left:100px;top:100px;width:824px;height:824px;border-radius:185px;background:#FAF7F2;overflow:hidden;box-shadow:inset 0 0 0 2px rgba(0,0,0,.05)}
+.aura{position:absolute;inset:110px 90px 60px;filter:blur(60px);background:radial-gradient(circle at 35% 40%,#F68BD3 0 30%,transparent 62%),radial-gradient(circle at 68% 62%,#8E78FF 0 28%,transparent 64%)}
+.p{position:absolute;left:192px;top:150px;width:440px;height:470px}
+.s{position:absolute}</style>
+<div class="sq"><div class="aura"></div>
+  <svg class="p" viewBox="0 0 200 214" aria-hidden="true">
+    <!-- feet -->
+    <g fill="#6C4CF1"><ellipse cx="78" cy="200" rx="17" ry="9"/><ellipse cx="122" cy="200" rx="17" ry="9"/></g>
+    <g stroke="#5034CF" stroke-width="2.4" stroke-linecap="round"><path d="M74 197v6M82 197v6M118 197v6M126 197v6"/></g>
+    <!-- page block peeking out on the right and bottom -->
+    <rect x="52" y="52" width="110" height="140" rx="14" fill="#FFF6E4"/>
+    <g stroke="#E6D6B8" stroke-width="2" stroke-linecap="round"><path d="M157 70v104M152 186h-84"/></g>
+    <!-- cover -->
+    <rect x="40" y="46" width="112" height="140" rx="16" fill="#6C4CF1"/>
+    <path d="M40 160 Q96 196 152 160 V170 Q152 186 136 186 H56 Q40 186 40 170 Z" fill="#5034CF" opacity=".45"/>
+    <!-- spine -->
+    <rect x="40" y="46" width="18" height="140" rx="9" fill="#5034CF"/>
+    <!-- bookmark ribbon -->
+    <path d="M118 40 h16 v44 l-8 -7 l-8 7 Z" fill="#CFEF55"/>
+    <!-- face -->
+    <ellipse cx="80" cy="118" rx="8" ry="5" fill="#F68BD3" opacity=".9"/><ellipse cx="128" cy="118" rx="8" ry="5" fill="#F68BD3" opacity=".9"/>
+    <ellipse cx="88" cy="104" rx="5.5" ry="7" fill="#1D1916"/><ellipse cx="120" cy="104" rx="5.5" ry="7" fill="#1D1916"/>
+    <path d="M98 118 Q104 124 110 118" fill="none" stroke="#1D1916" stroke-width="3.4" stroke-linecap="round"/>
+  </svg>
+</div>
+<script>
+const sparkle = (c, s) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="${c}">${[0, 45, 90, 135].map((a) => `<rect x="10.4" y="1" width="3.2" height="22" rx="1.6" transform="rotate(${a} 12 12)"/>`).join("")}</svg>`;
+[["#EA3A1F", 92, 180, 190], ["#CFEF55", 70, 700, 250], ["#6C4CF1", 80, 690, 640]].forEach(([c, s, x, y]) => {
+  const d = document.createElement("div"); d.className = "s"; d.style.left = x + "px"; d.style.top = y + "px"; d.innerHTML = sparkle(c, s);
+  document.querySelector(".sq").appendChild(d);
+});
+</script>

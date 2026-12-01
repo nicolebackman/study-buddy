@@ -85,7 +85,7 @@ function getApiKey() {
   try { return safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(Buffer.from(data.apiKeyEnc, "base64")) : ""; } catch { return ""; }
 }
 function setApiKey(key) {
-  key = (key || "").trim();
+  key = ai.cleanKey(key);
   if (!key) { data.apiKeyEnc = ""; data.aiProvider = ""; return; }
   const provider = ai.detectProvider(key);
   if (!provider) throw new Error("unknown_key");
@@ -330,20 +330,23 @@ const ACTIONS = {
     settings: data.settings, hasKey: !!data.apiKeyEnc, provider: data.aiProvider ? ai.PROVIDERS[data.aiProvider].name : "",
     courses: data.courses, onboarded: data.onboarded, version: PKG.version, colors: COLORS,
   }),
+  readClipboard: async () => String((await clipboard.readText()) || "").trim().slice(0, 400), // async in recent Electron
   setOnboarded: () => { data.onboarded = true; save(); },
   saveSettings: (s) => { data.settings = { ...data.settings, ...s }; save(); return data.settings; },
   setKey: async (key) => {
     try {
-      key = (key || "").trim();
-      if (key) {
-        // Check the key works before saving it, so mistakes show up now and not mid-exam.
-        await ai.ask(key, { system: "Reply with OK.", user: "Say OK", maxTokens: 50, effort: "low" });
-      }
+      key = ai.cleanKey(key);
+      // Check the key works before saving it, so mistakes show up now and not mid-exam. This check is free.
+      if (key) await ai.verifyKey(key);
       setApiKey(key); save();
       return { ok: true, provider: data.aiProvider ? ai.PROVIDERS[data.aiProvider].name : "" };
     } catch (e) {
       if (e.message === "unknown_key") return { ok: false, error: "That doesn't look like a Claude (sk-ant-…), ChatGPT (sk-…) or Gemini (AIza…) key." };
       if (e.message === "encryption_unavailable") return { ok: false, error: "Your Mac's Keychain isn't available, so the key can't be stored safely." };
+      if (e.status === 401 || e.status === 403) {
+        const name = ai.PROVIDERS[ai.detectProvider(key)].name;
+        return { ok: false, error: `${name} didn't accept this key. It may be mistyped, cut off, or deleted. Copy it again from your ${name} account page and paste it here.` };
+      }
       return { ok: false, error: ai.friendlyError(e) };
     }
   },

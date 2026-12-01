@@ -1,7 +1,7 @@
 {
   "name": "study-buddy",
   "productName": "Study Buddy",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Turn your course material into flashcards, practice exams, mock interviews, podcast plans and a chat that cites its sources",
   "main": "main.js",
   "private": true,
@@ -9,8 +9,9 @@
     "prestart": "bash tools/build-ocr.sh",
     "start": "electron .",
     "prepackage": "bash tools/build-ocr.sh",
-    "package": "electron-packager . \"Study Buddy\" --platform=darwin --arch=arm64 --out=dist --overwrite --app-bundle-id=local.studybuddy.app --ignore=^/dist --ignore=^/tools --ignore=^/docs --ignore=^/release --ignore=^/ocr --asar.unpack=\"**/bin/ocr\"",
-    "release": "bash tools/release.sh"
+    "package": "electron-packager . \"Study Buddy\" --platform=darwin --arch=arm64 --out=dist --overwrite --icon=build/icon.icns --app-bundle-id=local.studybuddy.app --ignore=^/dist --ignore=^/tools --ignore=^/docs --ignore=^/release --ignore=^/ocr --ignore=^/build/icon-1024.png --asar.unpack=\"**/bin/ocr\"",
+    "release": "bash tools/release.sh",
+    "icon": "electron tools/make-icon.js"
   },
   "updateRepo": "nicolebackman/study-buddy",
   "dependencies": {

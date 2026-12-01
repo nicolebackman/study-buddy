@@ -10,10 +10,15 @@ export async function renderSettings(main) {
         <h2>AI key</h2>
         <p class="small muted">Study Buddy uses your own AI account. Paste a key from Claude, ChatGPT or Gemini; it's detected automatically, checked, and stored encrypted in your Mac's Keychain.</p>
         ${state.hasKey ? `<div class="callout" style="margin:10px 0"><span class="ico">✓</span><div><b>${esc(state.provider)} is connected.</b><div class="small">Paste a new key below to replace it.</div></div></div>` : ""}
-        <form id="kf" class="row" style="margin-top:10px;flex-wrap:nowrap">
-          <label for="key" class="sr-only">API key</label>
-          <input type="password" id="key" placeholder="sk-ant-…, sk-… or AIza…" autocomplete="off" spellcheck="false">
-          <button class="btn primary" id="save-key">Save</button>
+        <form id="kf" style="margin-top:10px">
+          <label for="key" class="field"><span>${state.hasKey ? "New key" : "Your API key"}</span></label>
+          <div class="row" style="flex-wrap:nowrap;gap:8px">
+            <input type="password" id="key" placeholder="sk-ant-…, sk-… or AIza…" autocomplete="off" spellcheck="false" style="flex:1;font-family:ui-monospace,Menlo,monospace" aria-describedby="key-msg">
+            <button type="button" class="btn ghost" id="show-key" aria-pressed="false">Show</button>
+            <button type="button" class="btn ghost" id="paste-key">Paste</button>
+            <button type="submit" class="btn primary" id="save-key">Save</button>
+          </div>
+          <div id="key-msg" class="small" role="status" aria-live="polite" style="margin-top:8px;min-height:1.3em"></div>
         </form>
         <div class="small" style="margin-top:8px">Get a key: <a href="#" data-url="https://console.anthropic.com/settings/keys">Claude</a> · <a href="#" data-url="https://platform.openai.com/api-keys">ChatGPT</a> · <a href="#" data-url="https://aistudio.google.com/apikey">Gemini</a>${state.hasKey ? ` · <button class="link small" id="rm-key" style="color:var(--bad)">Remove key</button>` : ""}</div>
       </section>
@@ -41,14 +46,24 @@ export async function renderSettings(main) {
   </div>`;
 
   $$("[data-url]", main).forEach((a) => (a.onclick = (e) => { e.preventDefault(); act("openExternal", a.dataset.url); }));
+  const keyIn = $("#key", main), status = $("#key-msg", main);
+  const say = (text, tone) => { status.textContent = text; status.style.color = tone === "bad" ? "var(--bad)" : tone === "good" ? "var(--good)" : ""; };
+  const guess = (k) => /^sk-ant-/.test(k) ? "Claude" : /^sk-/.test(k) ? "ChatGPT" : /^AIza/.test(k) ? "Gemini" : "";
+  keyIn.oninput = () => { const k = keyIn.value.replace(/\s+/g, ""); say(!k ? "" : guess(k) ? `Looks like a ${guess(k)} key. Press Save to check it.` : "That doesn't look like a Claude (sk-ant-…), ChatGPT (sk-…) or Gemini (AIza…) key yet.", guess(k) || !k ? "" : "bad"); };
+  $("#show-key", main).onclick = (e) => { const on = keyIn.type === "password"; keyIn.type = on ? "text" : "password"; e.target.textContent = on ? "Hide" : "Show"; e.target.setAttribute("aria-pressed", on); };
+  $("#paste-key", main).onclick = async () => {
+    const t = await act("readClipboard");
+    if (!t) return say("Your clipboard is empty. Copy the key from your AI provider's page first.", "bad");
+    keyIn.value = t; keyIn.oninput(); keyIn.focus();
+  };
   $("#kf", main).onsubmit = async (e) => {
     e.preventDefault();
-    const key = $("#key", main).value.trim();
-    if (!key) return toast("Paste a key first.");
-    const btn = $("#save-key", main); btn.disabled = true; btn.textContent = "Checking…";
+    const key = keyIn.value.trim();
+    if (!key) { keyIn.focus(); return say("Paste your key into the field first.", "bad"); }
+    const btn = $("#save-key", main); btn.disabled = true; btn.textContent = "Checking…"; say("Checking the key with your AI provider…");
     const r = await act("setKey", key);
     btn.disabled = false; btn.textContent = "Save";
-    if (!r.ok) return toast(r.error, { bad: true, ms: 8000 });
+    if (!r.ok) { say(r.error, "bad"); keyIn.focus(); return; }
     state.hasKey = true; state.provider = r.provider;
     toast(`${r.provider} connected. All study tools are unlocked.`);
     await refreshSidebar(); renderSettings(main);

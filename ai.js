@@ -4,9 +4,12 @@ const Anthropic = require("@anthropic-ai/sdk").default;
 
 const PROVIDERS = { claude: { name: "Claude" }, chatgpt: { name: "ChatGPT" }, gemini: { name: "Gemini" } };
 
+// Keys often get pasted with a stray space, line break or quotes around them.
+const cleanKey = (key) => String(key || "").replace(/\s+/g, "").replace(/^["'`]+|["'`]+$/g, "");
+
 // Which AI a key belongs to, from its prefix. Returns null for a key we don't recognize.
 function detectProvider(key) {
-  key = String(key || "").trim();
+  key = cleanKey(key);
   if (/^sk-ant-/.test(key)) return "claude";
   if (/^sk-/.test(key)) return "chatgpt";
   if (/^AIza/.test(key)) return "gemini";
@@ -103,12 +106,33 @@ function parseJSON(text) {
   throw new Error("bad_json");
 }
 
+// Check a key without spending anything: listing the available models is free and needs no credit.
+async function verifyKey(key, signal) {
+  const provider = detectProvider(key);
+  if (!provider) throw new Error("unknown_key");
+  if (process.env.SB_MOCK_AI === "1") return provider;
+  const req = {
+    claude: ["https://api.anthropic.com/v1/models?limit=1", { "x-api-key": key, "anthropic-version": "2023-06-01" }],
+    chatgpt: ["https://api.openai.com/v1/models", { Authorization: `Bearer ${key}` }],
+    gemini: ["https://generativelanguage.googleapis.com/v1beta/models?pageSize=1", { "x-goog-api-key": key }],
+  }[provider];
+  const res = await fetch(req[0], { headers: req[1], signal: signal || AbortSignal.timeout(20_000) });
+  if (!res.ok) {
+    const json = await res.json().catch(() => ({}));
+    const e = new Error((json.error && json.error.message) || `HTTP ${res.status}`); e.status = res.status;
+    if (provider === "gemini" && res.status === 400) e.status = 401; // Gemini answers a bad key with 400
+    throw e;
+  }
+  return provider;
+}
+
 // Turn provider errors into a sentence a student can act on.
 function friendlyError(e) {
   const s = e && e.status;
   const msg = String((e && e.message) || e);
   if (msg === "unknown_key" || msg === "no_key") return "Add your AI key in Settings first.";
   if (s === 401 || s === 403) return "Your AI key was not accepted. Check it in Settings.";
+  if (/credit balance|insufficient_quota|billing|quota/i.test(msg)) return "Your AI account has no credit left. Add credit or a payment method with your AI provider, then try again.";
   if (s === 429) return "Your AI account is rate limited or out of credit. Wait a minute or check your plan.";
   if (s >= 500) return "The AI service is having trouble right now. Try again in a moment.";
   if (/abort/i.test(msg)) return "Cancelled.";
@@ -117,4 +141,4 @@ function friendlyError(e) {
   return msg;
 }
 
-module.exports = { ask, askJSON, parseJSON, detectProvider, friendlyError, PROVIDERS };
+module.exports = { ask, verifyKey, cleanKey, askJSON, parseJSON, detectProvider, friendlyError, PROVIDERS };
